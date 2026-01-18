@@ -10,6 +10,7 @@ import shutil
 import urllib.request
 import hashlib
 from argparse import ArgumentParser
+from glob import glob
 
 #### LIBRARY
 
@@ -130,6 +131,16 @@ def prepare_build(modulename, url, checksum, patches=[], filename=''):
         print(f'Applying {p}...')
         run_check(PREFIX / 'bin' / 'pitch.exe', '--directory='+str(TMPDIR / 'src'), '-p1', '--input='+str(SCRIPTDIR / 'patches' / p))
 
+def copy_licenses(modulename, srcdir):
+    print('Copying license files...')
+
+    licensedir = PREFIX / 'licenses' / modulename
+
+    licensefiles = glob(str(srcdir / 'README*')) + glob(str(srcdir / 'LICENSE*')) + glob(str(srcdir / 'COPYING*'))
+    for f in licensefiles:
+        mkdir_p(licensedir)
+        shutil.copy(f, licensedir)
+
 def build_qtbase(url, checksum, configureargs=[], patches=[], filename=''):
     if check_stamp('qtbase'):
         print(f'Skipping qtbase (already installed)')
@@ -150,6 +161,8 @@ def build_qtbase(url, checksum, configureargs=[], patches=[], filename=''):
     run_check('jom', logtag='qtbase')
     run_check('jom', 'install', logtag='qtbase')
 
+    copy_licenses('qtbase', TMPDIR / 'src')
+
     make_stamp('qtbase')
     os.chdir(BASEDIR)
 
@@ -165,6 +178,8 @@ def build_qtmodule(name, url, checksum, patches=[], filename=''):
     run_check('qmake', TMPDIR / 'src' / (name + '.pro'), logtag=name)
     run_check('jom', logtag=name)
     run_check('jom', 'install', logtag=name)
+
+    copy_licenses(name, TMPDIR / 'src')
 
     make_stamp(name)
     os.chdir(BASEDIR)
@@ -186,6 +201,8 @@ def build_cmake(name, url, checksum, configureparams=[], patches=[], filename=''
               logtag=name)
     run_check('cmake', '--build', '.', '--config', 'RelWithDebInfo', logtag=name)
     run_check('cmake', '--install', '.', '--config', 'RelWithDebInfo', logtag=name)
+
+    copy_licenses(name, TMPDIR / 'src')
 
     make_stamp(name)
     os.chdir(BASEDIR)
@@ -209,6 +226,8 @@ def build_copy(name, url, checksum, copymap):
             shutil.copytree(src, target)
         else:
             shutil.copy(src, target)
+
+    copy_licenses(name, TMPDIR / 'src')
 
     make_stamp(name)
 
@@ -262,6 +281,8 @@ def build_dll_custom(name, url, checksum, dllname, cflags = [], sources = [], di
         else:
             shutil.copyfile(TMPDIR / 'src' / Path(incl), PREFIX / 'include' / Path(incl).name)
 
+    copy_licenses(name, TMPDIR / 'src')
+
     make_stamp(name)
     os.chdir(BASEDIR)
 
@@ -291,6 +312,8 @@ def build_exe_custom(name, url, checksum, exename, cflags = [], sources = []):
 
     mkdir_p(PREFIX / 'bin')
     shutil.copyfile(exepath, PREFIX / 'bin' / exepath.name)
+
+    copy_licenses(name, TMPDIR / 'src')
 
     make_stamp(name)
     os.chdir(BASEDIR)
