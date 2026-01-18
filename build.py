@@ -142,6 +142,7 @@ def build_qtbase(url, checksum, configureargs=[], patches=[], filename=''):
     run_check(*([TMPDIR / 'src' / 'configure.bat',
                     '-release',
                     '-force-debug-info',
+                    '-pkg-config',
                     '-opensource',
                     '-confirm-license',
                     '-prefix', str(PREFIX),
@@ -264,6 +265,36 @@ def build_dll_custom(name, url, checksum, dllname, cflags = [], sources = [], di
     make_stamp(name)
     os.chdir(BASEDIR)
 
+def build_exe_custom(name, url, checksum, exename, cflags = [], sources = []):
+    if check_stamp(name):
+        print(f'Skipping {name} (already installed)')
+        return
+
+    prepare_build(name, url, checksum)
+
+    print(f'Building {name}...')
+
+    os.chdir(TMPDIR / 'build')
+    objs = []
+    for filename in sources:
+        c = TMPDIR / 'src' / Path(filename)
+        obj = TMPDIR / 'build' / Path(filename).with_suffix('.obj')
+
+        mkdir_p(obj.parent)
+        run_check(*(['cl', '-nologo'] + cflags + ['-c', '-Fo'+str(obj), str(c)]), logtag=name)
+
+        objs.append(obj)
+
+    exepath = TMPDIR / 'build' / (exename + '.exe')
+
+    run_check(*(['cl', '-nologo', '-Fe'+str(exepath)] + objs + ['/link' '/subsystem:console']), logtag=name)
+
+    mkdir_p(PREFIX / 'bin')
+    shutil.copyfile(exepath, PREFIX / 'bin' / exepath.name)
+
+    make_stamp(name)
+    os.chdir(BASEDIR)
+
 #### SETUP
 
 ap = ArgumentParser()
@@ -325,6 +356,13 @@ build_copy('cmake',
              'bin/cpack.exe': 'bin/cpack.exe',
              'bin/ctest.exe': 'bin/ctest.exe',
              'share/cmake-3.31': 'share/cmake-3.31' })
+
+build_exe_custom('pkg-config',
+                'https://github.com/skeeto/u-config/releases/download/v0.34.0/u-config-0.34.0.tar.gz',
+                'c6dfbc1b9488e5fdd4a499a3c5f7b968c7d891352f9be754c90ab9eaa805ae3e',
+                exename='pkg-config',
+                cflags=['/GS-', '/O2', '/Os'],
+                sources=['main_msvc.c'])
 
 build_qtbase('https://download.qt.io/archive/qt/5.15/5.15.18/submodules/qtbase-everywhere-opensource-src-5.15.18.zip',
                 'b7218518b03f42a3dde075f27bfdef30e236b95f6aae58db763f4453f5ce6e7d',
