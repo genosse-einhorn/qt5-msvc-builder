@@ -396,3 +396,5 @@ build_dll_custom('libmp3lame',      'https://downloads.sourceforge.net/project/l
                 build_includes = [ 'include', 'libmp3lame', 'mpglib' ],
                 def_file = 'include/lame.def')
 
+build_cmake('openal', 'https://openal-soft.org/openal-releases/openal-soft-1.19.1.tar.bz2',
+                      '5c2f87ff5188b95e0dc4769719a9d89ce435b8322b4478b95dd4b427fe84b2e9')
