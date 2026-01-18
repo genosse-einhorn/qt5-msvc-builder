@@ -1,0 +1,289 @@
+From 063ace7f54df9355cf98b683fa0d08f9221d49de Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jonas=20K=C3=BCmmerlin?= <jonas@kuemmerlin.eu>
+Date: Sun, 18 Jan 2026 14:55:42 +0100
+Subject: [PATCH 1/2] Revert "QLibraryPrivate: Actually merge load hints"
+
+This reverts commit f2b35ff128161f72715b44de3543ed0e14bb6244.
+
+QPluginLoader load hint fixes do not compile on MSVC 2015
+---
+ src/corelib/plugin/qlibrary.cpp               | 13 +--------
+ src/corelib/plugin/qpluginloader.cpp          |  5 ++--
+ .../plugin/qfactoryloader/plugin1/plugin1.h   |  2 +-
+ .../qfactoryloader/plugin1/plugin1.json       |  5 ----
+ .../qfactoryloader/tst_qfactoryloader.cpp     | 27 -------------------
+ .../qpluginloader/tst_qpluginloader.cpp       | 26 +++---------------
+ 6 files changed, 7 insertions(+), 71 deletions(-)
+ delete mode 100644 tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.json
+
+diff --git a/src/corelib/plugin/qlibrary.cpp b/src/corelib/plugin/qlibrary.cpp
+index 45b5a3fe27f..5d2f0242674 100644
+--- a/src/corelib/plugin/qlibrary.cpp
++++ b/src/corelib/plugin/qlibrary.cpp
+@@ -526,7 +526,7 @@ void QLibraryPrivate::mergeLoadHints(QLibrary::LoadHints lh)
+     if (pHnd.loadRelaxed())
+         return;
+ 
+-    loadHintsInt.fetchAndOrRelaxed(lh);
++    loadHintsInt.storeRelaxed(lh);
+ }
+ 
+ QFunctionPointer QLibraryPrivate::resolve(const char *symbol)
+@@ -538,13 +538,6 @@ QFunctionPointer QLibraryPrivate::resolve(const char *symbol)
+ 
+ void QLibraryPrivate::setLoadHints(QLibrary::LoadHints lh)
+ {
+-    // Set the load hints directly for a dummy if this object is not associated
+-    // with a file. Such object is not shared between multiple instances.
+-    if (fileName.isEmpty()) {
+-        loadHintsInt.storeRelaxed(lh);
+-        return;
+-    }
+-
+     // this locks a global mutex
+     QMutexLocker lock(&qt_library_mutex);
+     mergeLoadHints(lh);
+@@ -1173,10 +1166,6 @@ QString QLibrary::errorString() const
+     lazy symbol resolution, and will not export external symbols for resolution
+     in other dynamically-loaded libraries.
+ 
+-    \note Hints can only be cleared when this object is not associated with a
+-    file. Hints can only be added once the file name is set (\a hints will
+-    be or'ed with the old hints).
+-
+     \note Setting this property after the library has been loaded has no effect
+     and loadHints() will not reflect those changes.
+ 
+diff --git a/src/corelib/plugin/qpluginloader.cpp b/src/corelib/plugin/qpluginloader.cpp
+index 02b8c588be7..de429d5b476 100644
+--- a/src/corelib/plugin/qpluginloader.cpp
++++ b/src/corelib/plugin/qpluginloader.cpp
+@@ -416,11 +416,10 @@ QString QPluginLoader::errorString() const
+ void QPluginLoader::setLoadHints(QLibrary::LoadHints loadHints)
+ {
+     if (!d) {
+-        d = QLibraryPrivate::findOrCreate({}, {}, loadHints); // ugly, but we need a d-ptr
++        d = QLibraryPrivate::findOrCreate(QString());   // ugly, but we need a d-ptr
+         d->errorString.clear();
+-    } else {
+-        d->setLoadHints(loadHints);
+     }
++    d->setLoadHints(loadHints);
+ }
+ 
+ QLibrary::LoadHints QPluginLoader::loadHints() const
+diff --git a/tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.h b/tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.h
+index 624316dfdbf..ca2ceed7a91 100644
+--- a/tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.h
++++ b/tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.h
+@@ -35,7 +35,7 @@
+ class Plugin1 : public QObject, public PluginInterface1
+ {
+     Q_OBJECT
+-    Q_PLUGIN_METADATA(IID "org.qt-project.Qt.autotests.plugininterface1" FILE "plugin1.json")
++    Q_PLUGIN_METADATA(IID "org.qt-project.Qt.autotests.plugininterface1")
+     Q_INTERFACES(PluginInterface1)
+ 
+ public:
+diff --git a/tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.json b/tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.json
+deleted file mode 100644
+index ce67846d485..00000000000
+--- a/tests/auto/corelib/plugin/qfactoryloader/plugin1/plugin1.json
++++ /dev/null
+@@ -1,5 +0,0 @@
+-{
+-    "Keys": [
+-        "plugin1"
+-    ]
+-}
+diff --git a/tests/auto/corelib/plugin/qfactoryloader/tst_qfactoryloader.cpp b/tests/auto/corelib/plugin/qfactoryloader/tst_qfactoryloader.cpp
+index 88ada1b806d..9fa61804b38 100644
+--- a/tests/auto/corelib/plugin/qfactoryloader/tst_qfactoryloader.cpp
++++ b/tests/auto/corelib/plugin/qfactoryloader/tst_qfactoryloader.cpp
+@@ -31,7 +31,6 @@
+ #include <QtCore/qfileinfo.h>
+ #include <QtCore/qplugin.h>
+ #include <private/qfactoryloader_p.h>
+-#include <private/qlibrary_p.h>
+ #include "plugin1/plugininterface1.h"
+ #include "plugin2/plugininterface2.h"
+ 
+@@ -53,7 +52,6 @@ public slots:
+ 
+ private slots:
+     void usingTwoFactoriesFromSameDir();
+-    void multiplePaths();
+ };
+ 
+ static const char binFolderC[] = "bin";
+@@ -94,30 +92,5 @@ void tst_QFactoryLoader::usingTwoFactoriesFromSameDir()
+     QCOMPARE(plugin2->pluginName(), QLatin1String("Plugin2 ok"));
+ }
+ 
+-void tst_QFactoryLoader::multiplePaths()
+-{
+-#if !QT_CONFIG(library) || !(defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN)) || defined(Q_OS_ANDROID)
+-    QSKIP("Test not applicable in this configuration.");
+-#else
+-    const QString binFolder = QFINDTESTDATA(binFolderC);
+-    
+-    QTemporaryDir dir;
+-    QVERIFY(dir.isValid());
+-
+-    QString pluginsPath = QFileInfo(binFolder, binFolderC).absolutePath();
+-    QString linkPath = dir.filePath(binFolderC);
+-    QVERIFY(QFile::link(pluginsPath, linkPath));
+-
+-    QCoreApplication::setLibraryPaths({ QFileInfo(binFolder).absolutePath(), dir.path() });
+-
+-    const QString suffix = QLatin1Char('/') + QLatin1String(binFolderC);
+-    QFactoryLoader loader1(PluginInterface1_iid, suffix);
+-
+-    QLibraryPrivate *library1 = loader1.library("plugin1");
+-    QVERIFY(library1);
+-    QCOMPARE(library1->loadHints(), QLibrary::PreventUnloadHint);
+-#endif
+-}
+-
+ QTEST_MAIN(tst_QFactoryLoader)
+ #include "tst_qfactoryloader.moc"
+diff --git a/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp b/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp
+index 833f68b1def..3b91fc7d0d8 100644
+--- a/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp
++++ b/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp
+@@ -193,9 +193,7 @@ void tst_QPluginLoader::errorString()
+     QVERIFY(!unloaded);
+     }
+ 
+-// A bug in QNX causes the test to crash on exit after attempting to load
+-// a shared library with undefined symbols (tracked as QTBUG-114682).
+-#if !defined(Q_OS_WIN) && !defined(Q_OS_MAC) && !defined(Q_OS_HPUX) && !defined(Q_OS_QNX)
++#if !defined(Q_OS_WIN) && !defined(Q_OS_MAC) && !defined(Q_OS_HPUX)
+     {
+     QPluginLoader loader( sys_qualifiedLibraryName("almostplugin"));     //a plugin with unresolved symbols
+     loader.setLoadHints(QLibrary::ResolveAllSymbolsHint);
+@@ -248,34 +246,16 @@ void tst_QPluginLoader::loadHints()
+     QCOMPARE(loader.loadHints(), QLibrary::PreventUnloadHint);   //Do not crash
+     loader.setLoadHints(QLibrary::ResolveAllSymbolsHint);
+     QCOMPARE(loader.loadHints(), QLibrary::ResolveAllSymbolsHint);
+-    // We can clear load hints when file name is not set.
+-    loader.setLoadHints(QLibrary::LoadHints{});
+-    QCOMPARE(loader.loadHints(), QLibrary::LoadHints{});
+-    // Set the hints again
+-    loader.setLoadHints(QLibrary::ResolveAllSymbolsHint);
+-    QCOMPARE(loader.loadHints(), QLibrary::ResolveAllSymbolsHint);
+     loader.setFileName( sys_qualifiedLibraryName("theplugin"));     //a plugin
+     QCOMPARE(loader.loadHints(), QLibrary::ResolveAllSymbolsHint);
+ 
+-    QPluginLoader loader4;
+-    QCOMPARE(loader4.loadHints(), QLibrary::PreventUnloadHint);
+-    loader4.setLoadHints(QLibrary::LoadHints{});
+-    QCOMPARE(loader4.loadHints(), QLibrary::LoadHints{});
+-    loader4.setFileName(sys_qualifiedLibraryName("theplugin"));
+-    // Hints are merged with hints from the previous loader.
+-    QCOMPARE(loader4.loadHints(), QLibrary::ResolveAllSymbolsHint);
+-    // We cannot clear load hints after associating the loader with a file.
+-    loader.setLoadHints(QLibrary::LoadHints{});
+-    QCOMPARE(loader.loadHints(), QLibrary::ResolveAllSymbolsHint);
+-
+     QPluginLoader loader2;
+     QCOMPARE(loader2.loadHints(), QLibrary::PreventUnloadHint);
+     loader2.setFileName(sys_qualifiedLibraryName("theplugin"));
+-    // Hints are merged with hints from previous loaders.
+-    QCOMPARE(loader2.loadHints(), QLibrary::PreventUnloadHint | QLibrary::ResolveAllSymbolsHint);
++    QCOMPARE(loader2.loadHints(), QLibrary::PreventUnloadHint);
+ 
+     QPluginLoader loader3(sys_qualifiedLibraryName("theplugin"));
+-    QCOMPARE(loader3.loadHints(), QLibrary::PreventUnloadHint | QLibrary::ResolveAllSymbolsHint);
++    QCOMPARE(loader3.loadHints(), QLibrary::PreventUnloadHint);
+ }
+ 
+ void tst_QPluginLoader::deleteinstanceOnUnload()
+-- 
+2.39.5
+
+
+From f4a5316ac1022ee4d375aacb2ae64c58dd0c719a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jonas=20K=C3=BCmmerlin?= <jonas@kuemmerlin.eu>
+Date: Sun, 18 Jan 2026 14:56:15 +0100
+Subject: [PATCH 2/2] Revert "QPluginLoader: report the right load hints"
+
+This reverts commit 948858fa38df188ad9f9a428eed3c6225797fa7f.
+---
+ src/corelib/plugin/qpluginloader.cpp                | 13 +++----------
+ .../plugin/qpluginloader/tst_qpluginloader.cpp      | 11 +----------
+ 2 files changed, 4 insertions(+), 20 deletions(-)
+
+diff --git a/src/corelib/plugin/qpluginloader.cpp b/src/corelib/plugin/qpluginloader.cpp
+index de429d5b476..0a63b93762c 100644
+--- a/src/corelib/plugin/qpluginloader.cpp
++++ b/src/corelib/plugin/qpluginloader.cpp
+@@ -105,8 +105,6 @@ QT_BEGIN_NAMESPACE
+     \sa QLibrary, {Plug & Paint Example}
+ */
+ 
+-static constexpr QLibrary::LoadHints defaultLoadHints = QLibrary::PreventUnloadHint;
+-
+ /*!
+     \class QStaticPlugin
+     \inmodule QtCore
+@@ -157,7 +155,7 @@ QPluginLoader::QPluginLoader(const QString &fileName, QObject *parent)
+     : QObject(parent), d(nullptr), did_load(false)
+ {
+     setFileName(fileName);
+-    setLoadHints(defaultLoadHints);
++    setLoadHints(QLibrary::PreventUnloadHint);
+ }
+ 
+ /*!
+@@ -359,7 +357,7 @@ static QString locatePlugin(const QString& fileName)
+ void QPluginLoader::setFileName(const QString &fileName)
+ {
+ #if defined(QT_SHARED)
+-    QLibrary::LoadHints lh = defaultLoadHints;
++    QLibrary::LoadHints lh = QLibrary::PreventUnloadHint;
+     if (d) {
+         lh = d->loadHints();
+         d->release();
+@@ -424,12 +422,7 @@ void QPluginLoader::setLoadHints(QLibrary::LoadHints loadHints)
+ 
+ QLibrary::LoadHints QPluginLoader::loadHints() const
+ {
+-    // Not having a d-pointer means that the user hasn't called
+-    // setLoadHints() / setFileName() yet. In setFileName() we will
+-    // then force defaultLoadHints on loading, so we must return them
+-    // from here as well.
+-
+-    return d ? d->loadHints() : defaultLoadHints;
++    return d ? d->loadHints() : QLibrary::LoadHints();
+ }
+ 
+ #endif // QT_CONFIG(library)
+diff --git a/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp b/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp
+index 3b91fc7d0d8..ce8057372cf 100644
+--- a/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp
++++ b/tests/auto/corelib/plugin/qpluginloader/tst_qpluginloader.cpp
+@@ -243,19 +243,10 @@ void tst_QPluginLoader::loadHints()
+     QSKIP("This test requires Qt to create shared libraries.");
+ #endif
+     QPluginLoader loader;
+-    QCOMPARE(loader.loadHints(), QLibrary::PreventUnloadHint);   //Do not crash
++    QCOMPARE(loader.loadHints(), QLibrary::LoadHints{});   //Do not crash
+     loader.setLoadHints(QLibrary::ResolveAllSymbolsHint);
+-    QCOMPARE(loader.loadHints(), QLibrary::ResolveAllSymbolsHint);
+     loader.setFileName( sys_qualifiedLibraryName("theplugin"));     //a plugin
+     QCOMPARE(loader.loadHints(), QLibrary::ResolveAllSymbolsHint);
+-
+-    QPluginLoader loader2;
+-    QCOMPARE(loader2.loadHints(), QLibrary::PreventUnloadHint);
+-    loader2.setFileName(sys_qualifiedLibraryName("theplugin"));
+-    QCOMPARE(loader2.loadHints(), QLibrary::PreventUnloadHint);
+-
+-    QPluginLoader loader3(sys_qualifiedLibraryName("theplugin"));
+-    QCOMPARE(loader3.loadHints(), QLibrary::PreventUnloadHint);
+ }
+ 
+ void tst_QPluginLoader::deleteinstanceOnUnload()
+-- 
+2.39.5
+

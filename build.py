@@ -377,7 +377,8 @@ build_qtbase('https://download.qt.io/archive/qt/5.15/5.15.18/submodules/qtbase-e
                 '-shared',
                 '-no-openssl',
                 '-feature-schannel' ],
-             patches=[], filename='qtbase-everywhere-src-5.15.18.zip')
+             patches=['kde-qt-5.15.18.patch', 'qt5-qmutex-no-tsan.patch', 'qt5-qpluginloader-load-hints.patch', 'qt5-icon-names.patch'],
+             filename='qtbase-everywhere-src-5.15.18.zip')
 
 build_qtmodule('qttools',           'https://download.qt.io/archive/qt/5.15/5.15.18/submodules/qttools-everywhere-opensource-src-5.15.18.zip',
                                     '433dd40cca82d0e9e5eb8849c65c8536950336ba1c6f56f441bc001a71bcfc2a',
