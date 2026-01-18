@@ -167,6 +167,27 @@ def build_qtmodule(name, url, checksum, patches=[], filename=''):
     make_stamp(name)
     os.chdir(BASEDIR)
 
+def build_cmake(name, url, checksum, configureparams=[], patches=[], filename=''):
+    if check_stamp(name):
+        print(f'Skipping {name} (already installed)')
+        return
+
+    prepare_build(name, url, checksum, patches=patches, filename=filename)
+
+    print(f'Building {name}...')
+    os.chdir(TMPDIR / 'build')
+    run_check(*(['cmake', TMPDIR / 'src',
+                 '-DCMAKE_GENERATOR_PLATFORM=x64',
+                 '-DCMAKE_INSTALL_PREFIX=' + str(PREFIX),
+                 '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+                ] + configureparams),
+              logtag=name)
+    run_check('cmake', '--build', '.', '--config', 'RelWithDebInfo', logtag=name)
+    run_check('cmake', '--install', '.', '--config', 'RelWithDebInfo', logtag=name)
+
+    make_stamp(name)
+    os.chdir(BASEDIR)
+
 def build_copy(name, url, checksum, copymap):
     if check_stamp(name):
         print(f'Skipping {name} (already installed)')
@@ -177,8 +198,15 @@ def build_copy(name, url, checksum, copymap):
     print(f'Installing {name}...')
 
     for target, source in copymap.items():
-        mkdir_p((PREFIX / Path(target)).parent)
-        shutil.copy(TMPDIR / 'src'/ Path(source), PREFIX / Path(target))
+        src = TMPDIR / 'src' / Path(source)
+        target = PREFIX / Path(target)
+
+        mkdir_p(target.parent)
+
+        if src.is_dir():
+            shutil.copytree(src, target)
+        else:
+            shutil.copy(src, target)
 
     make_stamp(name)
 
@@ -287,6 +315,16 @@ build_copy('patch',
                 'b8c694072723a417194022a2ba265750eec61e15d1725e39449df1763e224b45',
            { 'bin/pitch.exe': 'usr/local/wbin/patch.exe' }) # anything named 'patch.exe' will require admin rights unless carrying a manifest saying otherwise
 
+build_copy('cmake',
+                'https://github.com/Kitware/CMake/releases/download/v3.31.10/cmake-3.31.10-windows-x86_64.zip',
+                '13d1a463d7130df5339baedd63d8ae990aaf385062b2f42f372796143ae94086',
+           { 'bin/cmake.exe': 'bin/cmake.exe',
+             'bin/cmake-gui.exe': 'bin/cmake-gui.exe',
+             'bin/cmcldeps.exe': 'bin/cmcldeps.exe',
+             'bin/cpack.exe': 'bin/cpack.exe',
+             'bin/ctest.exe': 'bin/ctest.exe',
+             'share/cmake-3.31': 'share/cmake-3.31' })
+
 build_qtbase('https://download.qt.io/archive/qt/5.15/5.15.18/submodules/qtbase-everywhere-opensource-src-5.15.18.zip',
                 'b7218518b03f42a3dde075f27bfdef30e236b95f6aae58db763f4453f5ce6e7d',
              [  '-no-opengl',
@@ -315,43 +353,9 @@ build_qtmodule('qttranslations',    'https://download.qt.io/archive/qt/5.15/5.15
                                     '6a5ccae1244df6f186ca91183f187ab62148227a35298bf71781ad7b06c1c0dc',
                                     filename='qttranslations-everywhere-src-5.15.18.zip')
 
-# FIXME! maybe we should really get cmake up and running, this is kind of ridiculous...
-build_dll_custom('libflac',         'https://ftp.osuosl.org/pub/xiph/releases/flac/flac-1.4.3.tar.xz',
-                                    '6c58e69cd22348f441b861092b825e591d0b822e106de6eb0ee4d05d27205b70',
-                dllname = 'FLAC',
-                cflags = [ '-O2', '-MD', '-DFLAC__HAS_OGG=0', '-DFLAC__ALIGN_MALLOC_DATA', '-DHAVE_LROUND', '-DHAVE_STDINT_H', '-DHAVE_FSEEKO', '-DFLAC_API_EXPORTS', '-DPACKAGE_VERSION="1.4.3"'],
-                sources = [ 'src/libFLAC/bitmath.c',
-                            'src/libFLAC/bitreader.c',
-                            'src/libFLAC/bitwriter.c',
-                            'src/libFLAC/cpu.c',
-                            'src/libFLAC/crc.c',
-                            'src/libFLAC/fixed.c',
-                            'src/libFLAC/fixed_intrin_avx2.c',
-                            'src/libFLAC/fixed_intrin_sse2.c',
-                            'src/libFLAC/fixed_intrin_sse42.c',
-                            'src/libFLAC/fixed_intrin_ssse3.c',
-                            'src/libFLAC/float.c',
-                            'src/libFLAC/format.c',
-                            'src/libFLAC/lpc.c',
-                            'src/libFLAC/lpc_intrin_avx2.c',
-                            'src/libFLAC/lpc_intrin_fma.c',
-                            'src/libFLAC/lpc_intrin_neon.c',
-                            'src/libFLAC/lpc_intrin_sse2.c',
-                            'src/libFLAC/lpc_intrin_sse41.c',
-                            'src/libFLAC/md5.c',
-                            'src/libFLAC/memory.c',
-                            'src/libFLAC/metadata_iterators.c',
-                            'src/libFLAC/metadata_object.c',
-                            'src/libFLAC/stream_decoder.c',
-                            'src/libFLAC/stream_encoder.c',
-                            'src/libFLAC/stream_encoder_framing.c',
-                            'src/libFLAC/stream_encoder_intrin_avx2.c',
-                            'src/libFLAC/stream_encoder_intrin_sse2.c',
-                            'src/libFLAC/stream_encoder_intrin_ssse3.c',
-                            'src/libFLAC/window.c',
-                            'src/share/win_utf8_io/win_utf8_io.c'],
-                dist_includes = [ 'include/FLAC' ],
-                build_includes = [ 'include', 'src/libFLAC/include' ])
+build_cmake('libflac',         'https://ftp.osuosl.org/pub/xiph/releases/flac/flac-1.4.3.tar.xz',
+                               '6c58e69cd22348f441b861092b825e591d0b822e106de6eb0ee4d05d27205b70',
+                               ['-DWITH_OGG=OFF', '-DBUILD_SHARED_LIBS=ON'])
 
 build_dll_custom('libmp3lame',      'https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz',
                                     'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e',
