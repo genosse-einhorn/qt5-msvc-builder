@@ -140,7 +140,8 @@ def build_qtbase(url, checksum, configureargs=[], patches=[], filename=''):
     print(f'Building qtbase...')
     os.chdir(TMPDIR / 'build')
     run_check(*([TMPDIR / 'src' / 'configure.bat',
-                    '-debug-and-release',
+                    '-release',
+                    '-force-debug-info',
                     '-opensource',
                     '-confirm-license',
                     '-prefix', str(PREFIX),
