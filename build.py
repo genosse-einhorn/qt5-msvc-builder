@@ -275,11 +275,22 @@ def build_dll_custom(name, url, checksum, dllname, cflags = [], sources = [], di
     shutil.copyfile(dllpath, PREFIX / 'bin' / dllpath.name)
     shutil.copyfile(libpath, PREFIX / 'lib' / libpath.name)
 
+    includedir = PREFIX / 'include' / name
     for incl in dist_includes:
         if (TMPDIR / 'src' / Path(incl)).is_dir():
-            shutil.copytree(TMPDIR / 'src' / Path(incl), PREFIX / 'include' / Path(incl).name, dirs_exist_ok=True)
+            shutil.copytree(TMPDIR / 'src' / Path(incl), includedir / Path(incl).name, dirs_exist_ok=True)
         else:
-            shutil.copyfile(TMPDIR / 'src' / Path(incl), PREFIX / 'include' / Path(incl).name)
+            shutil.copyfile(TMPDIR / 'src' / Path(incl), includedir / Path(incl).name)
+
+    # generate pkg-config file
+    pc = f'Name: {name}\r\n'
+    pc += f'Description: {name}\r\n'
+    pc += f'Version: FIXME\r\n'
+    pc += f'Libs: -l{implibname}\r\n'
+    pc += f'Cflags: -I{includedir}\r\n'
+    pcdir = PREFIX / 'lib' / 'pkgconfig'
+    mkdir_p(pcdir)
+    (pcdir / f'{name}.pc').write_text(pc)
 
     copy_licenses(name, TMPDIR / 'src')
 
@@ -420,8 +431,8 @@ build_cmake('libflac',         'https://ftp.osuosl.org/pub/xiph/releases/flac/fl
                                '6c58e69cd22348f441b861092b825e591d0b822e106de6eb0ee4d05d27205b70',
                                ['-DWITH_OGG=OFF', '-DBUILD_SHARED_LIBS=ON'])
 
-build_dll_custom('libmp3lame',      'https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz',
-                                    'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e',
+build_dll_custom('lame',      'https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz',
+                              'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e',
                 dllname = 'libmp3lame', # the DEF file says libmp3lame.dll,
                 implibname = 'mp3lame', # but we want to link with -lmp3lame like on unix
                 cflags = [ '-O2', '-MD', '-fp:precise', '-DHAVE_CONFIG_H', '-DHAVE_MPGLIB' ],
